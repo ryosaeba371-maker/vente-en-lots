@@ -1,0 +1,9 @@
+{
+  // Configuration Cloudflare Workers de la boutique.
+  // Le site est un fichier statique : tout ce qui est dans "public" est mis en ligne.
+  "name": "vente-en-lots",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public"
+  }
+}
