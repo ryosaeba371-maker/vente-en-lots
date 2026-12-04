@@ -2364,7 +2364,7 @@ function updateAdminTabCounts() {
   const dra = document.getElementById('acnt-draft');
   const ven = document.getElementById('acnt-vendu');
   if (tot) tot.textContent = articles.length;
-  if (dis) dis.textContent = articles.filter(a => !a.reserved && !a.vendu && !a.draft).length;
+  if (dis) dis.textContent = articles.filter(estDisponible).length;
   if (rsv) rsv.textContent = articles.filter(a => a.reserved && !a.vendu && !a.draft).length;
   if (dra) dra.textContent = articles.filter(a => a.draft).length;
   if (ven) ven.textContent = (articlesArchive||[]).length;
@@ -2636,7 +2636,7 @@ function renderNouveauteUniteWidget() {
   // Le résumé est recalculé à chaque modif d'article — ici on vérifie juste qu'il correspond encore à la fenêtre de 7 jours
   if (!s.computedAt || (Date.now() - s.computedAt) > NOUVEAUTE_DUREE_MS) { w.classList.add('hidden'); return; }
   w.classList.remove('hidden');
-  document.getElementById('promo-unite-sub').textContent = `${s.count} nouvel${s.count>1?'s':''} article${s.count>1?'s':''}`;
+  document.getElementById('promo-unite-sub').textContent = `${s.count} ${s.count>1?'nouveaux articles':'nouvel article'}`;
   const thumbsEl = document.getElementById('promo-unite-thumbs');
   thumbsEl.innerHTML = (s.thumbs||[]).slice(0,3).map(photo =>
     photo ? `<div><img src="${photo}" alt=""></div>` : `<div><i class="ti ti-photo"></i></div>`
@@ -3680,7 +3680,7 @@ async function renderDashboard() {
   await loadUniteArticles();
   const archive = articlesArchive || [];
   const total = articles.length + archive.length;
-  const dispo = articles.filter(a => !a.reserved && !a.vendu && !a.draft).length;
+  const dispo = articles.filter(estDisponible).length;
   const rsvd = articles.filter(a => a.reserved && !a.vendu && !a.draft).length;
 
   const uniteActive = (uniteArticles||[]);
@@ -4133,14 +4133,14 @@ function renderNotesTab() {
   const cntDraft = document.getElementById('ncnt-draft');
   const cntVendu = document.getElementById('ncnt-vendu');
   if (cntTous) cntTous.textContent = articles.length;
-  if (cntDispo) cntDispo.textContent = articles.filter(a => !a.reserved && !a.vendu && !a.draft).length;
+  if (cntDispo) cntDispo.textContent = articles.filter(estDisponible).length;
   if (cntRsvd) cntRsvd.textContent = articles.filter(a => a.reserved && !a.vendu && !a.draft).length;
   if (cntDraft) cntDraft.textContent = articles.filter(a => a.draft).length;
   if (cntVendu) cntVendu.textContent = articles.filter(a => a.vendu).length;
 
   const tab = window._notesTab || 'tous';
   let list = articles;
-  if (tab === 'dispo') list = articles.filter(a => !a.reserved && !a.vendu && !a.draft);
+  if (tab === 'dispo') list = articles.filter(estDisponible);
   else if (tab === 'rsvd') list = articles.filter(a => a.reserved && !a.vendu && !a.draft);
   else if (tab === 'draft') list = articles.filter(a => a.draft);
   else if (tab === 'vendu') list = articles.filter(a => a.vendu);
@@ -4315,6 +4315,10 @@ async function renderHistory() {
       });
     });
   }
+
+  // Tri par date : la plus récente en haut, les lignes sans date à la fin
+  const histTime = d => { const t = d.ts ? new Date(d.ts).getTime() : NaN; return isNaN(t) ? -Infinity : t; };
+  allDisplay = allDisplay.slice().sort((a,b) => histTime(b) - histTime(a));
 
   // Compteurs
   const actives = allDisplay.filter(d => !d.vendu);
@@ -5214,11 +5218,16 @@ async function renderNouveautesTab() {
   }).join('');
 }
 
+// Un lot est disponible s'il est publié, non vendu, non réservé et pas épuisé (stock à 0)
+function estDisponible(a) {
+  return !a.reserved && !a.vendu && !a.draft && !(a.stock != null && a.stock <= 0);
+}
+
 function render() {
   renderNouveauxLotsWidget();
   const total = articles.length;
   const visibleTotal = articles.filter(a => !a.draft && !a.vendu);
-  const avail = visibleTotal.filter(a => !a.reserved).length;
+  const avail = visibleTotal.filter(estDisponible).length;
   document.getElementById('subtitle').textContent = visibleTotal.length===0 ? 'Aucun article pour le moment' :
     avail+' disponible'+(avail>1?'s':'')+' · '+visibleTotal.length+' au total';
 
@@ -5252,7 +5261,7 @@ function render() {
 
   // Appliquer le filtre actif
   const currentFilter = window._currentFilter || 'tous';
-  let filteredArticles = currentFilter === 'dispo' ? visibleArticles.filter(a => !a.reserved)
+  let filteredArticles = currentFilter === 'dispo' ? visibleArticles.filter(estDisponible)
     : currentFilter === 'rsvd' ? visibleArticles.filter(a => a.reserved && !a.vendu && !a.draft)
     : visibleArticles;
 
@@ -5280,7 +5289,7 @@ function render() {
   const fRsvd = document.getElementById('f-rsvd');
   const visCount = articles.filter(a => !a.draft && !a.vendu);
   if(fTous) fTous.innerHTML = `<i class="ti ti-list"></i> Tous (${visCount.length})`;
-  if(fDispo) fDispo.innerHTML = `<i class="ti ti-circle-check"></i> Disponibles (${visCount.filter(a=>!a.reserved).length})`;
+  if(fDispo) fDispo.innerHTML = `<i class="ti ti-circle-check"></i> Disponibles (${visCount.filter(estDisponible).length})`;
   if(fRsvd) fRsvd.innerHTML = `<i class="ti ti-lock"></i> Réservés (${visCount.filter(a=>a.reserved).length})`;
 
   if (filteredArticles.length === 0) {
