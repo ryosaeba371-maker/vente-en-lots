@@ -1615,6 +1615,41 @@ async function freshenArticlesForOrder() {
   } catch (e) { return false; }
 }
 
+/* Même principe pour les articles à l'unité : sans cette relecture, une page restée ouverte
+   (autre onglet, autre appareil) commandait avec un stock périmé et écrasait le stock du cloud. */
+async function freshenUniteForOrder() {
+  if (!USE_CLOUD) return true;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/boutique?id=eq.articles_unite&select=data`, {
+      headers: { 'apikey': SUPABASE_KEY, 'Authorization': `Bearer ${SUPABASE_KEY}` }
+    });
+    if (!r.ok) return false;
+    const rows = await r.json();
+    const fresh = rows && rows[0] && rows[0].data;
+    if (!Array.isArray(fresh)) return false;
+    uniteArticles = fresh;
+    return true;
+  } catch (e) { return false; }
+}
+
+/* Vérifie, avec le stock à jour, qu'il reste assez de chaque article du panier.
+   Ajuste le panier et renvoie la liste des problèmes (vide si tout est disponible). */
+function checkCartStock() {
+  const manque = [];
+  Object.keys(cart).forEach(k => {
+    const entry = cart[k];
+    if (entry.type !== 'unite' && entry.type !== 'lot_stock') return;
+    const a = entry.type === 'unite' ? uniteArticles.find(x => x.id === k) : articles.find(x => x.id === Number(k));
+    const dispo = !a ? 0 : (a.stock != null ? a.stock : Infinity);
+    const qty = entry.qty || 1;
+    if (qty > dispo) {
+      manque.push(`• ${entry.title} : ${dispo <= 0 ? 'épuisé' : 'plus que ' + dispo + ' disponible' + (dispo > 1 ? 's' : '')}`);
+      if (dispo <= 0) delete cart[k]; else entry.qty = dispo;
+    }
+  });
+  return manque;
+}
+
 async function doCartReserve() {
   const name = document.getElementById('cart-res-name').value.trim();
   const phone = normPhone(document.getElementById('cart-res-contact').value);
@@ -1634,6 +1669,20 @@ async function doCartReserve() {
       alert("⚠️ Connexion instable : impossible de vérifier les disponibilités. Merci de réessayer dans un instant.");
       return;
     }
+  }
+  if (Object.values(cart).some(e => e.type === 'unite')) {
+    if (!(await freshenUniteForOrder())) {
+      alert("⚠️ Connexion instable : impossible de vérifier les disponibilités. Merci de réessayer dans un instant.");
+      return;
+    }
+  }
+  const manque = checkCartStock();
+  if (manque.length > 0) {
+    updateCartUI();
+    render();
+    if (window._currentFilter === 'unite' || window._adminTab === 'unite') renderUniteTab();
+    alert("Désolé, le stock a changé depuis l'ajout au panier :\n\n" + manque.join('\n') + "\n\nTon panier a été mis à jour. Vérifie-le puis valide à nouveau ta commande.");
+    return;
   }
   let uniteChanged = false;
   let lotStockChanged = false;
