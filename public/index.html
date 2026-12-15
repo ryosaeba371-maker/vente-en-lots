@@ -890,6 +890,8 @@ body.dark .note-saved-fb{color:#7ec84e;}
   <!-- Navigation onglets -->
   <div class="admin-nav">
     <button class="admin-nav-btn active" id="anav-formulaire" onclick="switchAdminTab('formulaire')"><i class="ti ti-plus-circle"></i> Formulaire</button>
+    <button class="admin-nav-btn" id="anav-lots" onclick="goAdminList('tous')"><i class="ti ti-package"></i> Lots</button>
+    <button class="admin-nav-btn" id="anav-unite" onclick="goAdminList('unite')"><i class="ti ti-tag"></i> À l'unité</button>
     <button class="admin-nav-btn" id="anav-dashboard" onclick="switchAdminTab('dashboard')"><i class="ti ti-chart-bar"></i> Tableau de bord</button>
     <button class="admin-nav-btn" id="anav-notes" onclick="switchAdminTab('notes')"><i class="ti ti-notes"></i> Notes internes</button>
     <button class="admin-nav-btn" id="anav-historique" onclick="switchAdminTab('historique')"><i class="ti ti-history"></i> Historique</button>
@@ -3729,6 +3731,15 @@ async function ensureFreshOrders() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) window._ordersStale = true; });
 
+// Raccourcis du bandeau du haut : ouvre la liste des lots ou des articles à l'unité et y descend
+function goAdminList(tab) {
+  setAdminTab(tab);
+  // petit délai : la liste à l'unité se charge en décalé et interromprait le défilement
+  setTimeout(() => {
+    const bar = document.getElementById('admin-tabs-bar');
+    if (bar) bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 250);
+}
 function switchAdminTab(tab) {
   window._ordersStale = true;
   document.querySelectorAll('.admin-nav-btn').forEach(b => b.classList.remove('active'));
