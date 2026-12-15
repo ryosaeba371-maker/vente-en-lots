@@ -976,6 +976,29 @@ body.dark .note-saved-fb{color:#7ec84e;}
       </div>
     </div>
     <div class="cout-optimise-box">
+      <div class="cout-optimise-title"><i class="ti ti-calendar-time"></i> Date limite (produits alimentaires)</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:.625rem;">
+        <label class="toggle-switch"><input type="checkbox" id="f-food" onchange="toggleLotFood()"><span class="toggle-slider"></span></label>
+        <span style="font-size:13px;color:var(--txt);">Ce lot contient des produits alimentaires</span>
+      </div>
+      <div id="f-dlc-box" style="display:none;">
+        <div class="frow">
+          <div class="fgrp-admin">
+            <label>Type de date</label>
+            <select id="f-dlc-type" style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--txt);font-size:13px;">
+              <option value="DLC">À consommer avant le (DLC)</option>
+              <option value="DDM">À consommer de préférence avant le (DDM)</option>
+            </select>
+          </div>
+          <div class="fgrp-admin">
+            <label>Date</label>
+            <input type="date" id="f-dlc">
+          </div>
+        </div>
+        <span class="hint-field">Mets la date la plus proche des produits du lot. Elle s'affiche sur la fiche du lot ; une fois dépassée, le lot ne peut plus être réservé ni commandé.</span>
+      </div>
+    </div>
+    <div class="cout-optimise-box">
       <div class="cout-optimise-title"><i class="ti ti-star"></i> Mise en avant & promo</div>
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:.625rem;">
         <label class="toggle-switch"><input type="checkbox" id="f-featured"><span class="toggle-slider"></span></label>
@@ -1511,6 +1534,8 @@ function toggleCart(id) {
   if (cart[id]) {
     delete cart[id];
   } else {
+    const _dl = dlcInfo(a);
+    if (_dl && _dl.expired) { alert('La date limite de ce lot est dépassée : il ne peut plus être commandé.'); return; }
     const price = a.salePrice || (a.offres && a.offres.length ? Math.min(...a.offres.map(o=>o.price)) : 0);
     cart[id] = { title: a.title, price, photo: a.photo };
   }
@@ -1638,8 +1663,10 @@ function checkCartStock() {
   const manque = [];
   Object.keys(cart).forEach(k => {
     const entry = cart[k];
-    if (entry.type !== 'unite' && entry.type !== 'lot_stock') return;
     const a = entry.type === 'unite' ? uniteArticles.find(x => x.id === k) : articles.find(x => x.id === Number(k));
+    const dl = dlcInfo(a);
+    if (dl && dl.expired) { manque.push(`• ${entry.title} : date limite dépassée`); delete cart[k]; return; }
+    if (entry.type !== 'unite' && entry.type !== 'lot_stock') return;
     const dispo = !a ? 0 : (a.stock != null ? a.stock : Infinity);
     const qty = entry.qty || 1;
     if (qty > dispo) {
@@ -3548,6 +3575,8 @@ function duplicateUniteArticle(id) {
 function addLotStockToCart(id) {
   const a = articles.find(x => x.id === id);
   if (!a) return;
+  const _dl = dlcInfo(a);
+  if (_dl && _dl.expired) { alert('La date limite de ce lot est dépassée : il ne peut plus être commandé.'); return; }
   const stock = a.stock != null ? a.stock : null;
   const existing = cart[id];
   const currentQty = existing ? (existing.qty || 1) : 0;
@@ -3585,6 +3614,10 @@ function dlcBadgeHtml(a) {
   const i = dlcInfo(a); if (!i) return '';
   const st = { green:'background:#1a3a0a;color:#7ec84e;', amber:'background:#2a2200;color:#f5c842;', red:'background:#2a1212;color:#f09595;', expired:'background:#2b2820;color:#8a8578;text-decoration:line-through;' }[i.cls];
   return `<div style="margin:4px 0;"><span style="${st}font-size:10.5px;font-weight:600;padding:2px 8px;border-radius:6px;white-space:nowrap;display:inline-block;"><i class="ti ti-calendar-time"></i> ${i.txt}</span></div>`;
+}
+function toggleLotFood() {
+  const box = document.getElementById('f-dlc-box');
+  if (box) box.style.display = document.getElementById('f-food').checked ? 'block' : 'none';
 }
 function toggleUaFood(cb) {
   const box = document.getElementById('ua-dlc-box');
@@ -5269,7 +5302,8 @@ async function renderNouveautesTab() {
 
 // Un lot est disponible s'il est publié, non vendu, non réservé et pas épuisé (stock à 0)
 function estDisponible(a) {
-  return !a.reserved && !a.vendu && !a.draft && !(a.stock != null && a.stock <= 0);
+  const dl = dlcInfo(a);
+  return !a.reserved && !a.vendu && !a.draft && !(a.stock != null && a.stock <= 0) && !(dl && dl.expired);
 }
 
 function render() {
@@ -5354,8 +5388,11 @@ function render() {
     const handle = isAdmin ? '<div class="drag-handle" title="Glisser pour réorganiser"><i class="ti ti-grip-vertical"></i></div>' : '';
     const isStockLot = a.stock != null && !a.reserved; // un lot déjà réservé en direct reste affiché « Réservé »
     const lotOutOfStock = isStockLot && a.stock <= 0;
+    const _lotDl = dlcInfo(a);
+    const lotDlcExpired = !!(_lotDl && _lotDl.expired) && !a.reserved && !a.vendu;
     const rib = a.draft ? '<div class="draft-banner-card"><i class="ti ti-file-pencil"></i> BROUILLON</div>'
       : (a.vendu ? (isAdmin ? '<div class="ribbon" style="background:#3B6D11;">VENDU</div>' : '')
+      : lotDlcExpired && !lotOutOfStock ? '<div class="ribbon" style="background:#5c5747;">DATE DÉPASSÉE</div>'
       : isStockLot ? (lotOutOfStock ? '<div class="ribbon" style="background:#5c5747;">ÉPUISÉ</div>' : '')
       : (a.reserved ? '<div class="ribbon">RÉSERVÉ</div>' : ''));
 
@@ -5390,7 +5427,9 @@ function render() {
       : '';
 
     let action;
-    if (isStockLot) {
+    if (lotDlcExpired && !lotOutOfStock) {
+      action = `<button class="btn-add-cart" disabled style="opacity:.5;cursor:not-allowed;"><i class="ti ti-calendar-off"></i> Date limite dépassée</button>`;
+    } else if (isStockLot) {
       const inCart = !!cart[a.id] && cart[a.id].type === 'lot_stock';
       action = lotOutOfStock
         ? `<button class="btn-add-cart" disabled style="opacity:.5;cursor:not-allowed;"><i class="ti ti-ban"></i> Rupture de stock</button>`
@@ -5462,7 +5501,7 @@ function render() {
         <div class="card-title">${esc(a.title)}</div>
         ${lotHtml}${offresHtml}
         <div class="prices">${origHtml}${priceHtml}${disc}</div>
-        ${stockBadgeHtml}
+        ${a.vendu ? '' : dlcBadgeHtml(a)}${stockBadgeHtml}
         ${action}${isAdmin ? adminCoutHtml : ""}${adminActs}
       </div>
     </div>`;
@@ -6167,6 +6206,10 @@ function resetForm() {
   document.getElementById('f-stock-qty').value='2';
   document.getElementById('f-stock-qty-display').textContent='2';
   document.getElementById('f-stock-wrap').style.display='none';
+  document.getElementById('f-food').checked=false;
+  document.getElementById('f-dlc-type').value='DLC';
+  document.getElementById('f-dlc').value='';
+  toggleLotFood();
   resetRemiseBuilder();
   _coutReelCalcule = 0;
   document.getElementById('calc-steps-admin').style.display='none';
@@ -6204,6 +6247,10 @@ function editArt(id) {
     document.getElementById('f-stock-toggle').checked = false;
     document.getElementById('f-stock-wrap').style.display = 'none';
   }
+  document.getElementById('f-food').checked = !!a.food;
+  document.getElementById('f-dlc-type').value = a.dlcType === 'DDM' ? 'DDM' : 'DLC';
+  document.getElementById('f-dlc').value = a.dlcDate || '';
+  toggleLotFood();
   resetRemiseBuilder();
   if (a.coutCalc) {
     document.getElementById('f-prix-rayon').value = a.coutCalc.prixRayon || '';
@@ -6248,6 +6295,9 @@ function submitArticle(asDraft=false) {
   const offres=getOffresData();
   const stockOn = document.getElementById('f-stock-toggle').checked;
   const stockQty = stockOn ? parseInt(document.getElementById('f-stock-qty').value,10) : null;
+  const food = document.getElementById('f-food').checked;
+  const dlcDate = food ? (document.getElementById('f-dlc').value || null) : null;
+  const dlcType = food ? document.getElementById('f-dlc-type').value : null;
   const errEl=document.getElementById('f-err');
   if(!title){errEl.textContent='Le titre est obligatoire.';errEl.style.display='block';return;}
   if(!sale&&!offres.length){errEl.textContent='Indiquez au moins un prix de vente ou une option.';errEl.style.display='block';return;}
@@ -6263,6 +6313,7 @@ function submitArticle(asDraft=false) {
       coutReel:hasCout?coutReelFinal:null,
       coutCalc:hasCout?coutCalc:null,
       stock: stockQty,
+      food, dlcDate, dlcType,
       photos:[...adminPhotos],
       photo:adminPhotos[0]||articles[idx].photo||null};
   } else {
@@ -6273,6 +6324,7 @@ function submitArticle(asDraft=false) {
       coutReel:hasCout?coutReelFinal:null,
       coutCalc:hasCout?coutCalc:null,
       stock: stockQty,
+      food, dlcDate, dlcType,
       photos:[...adminPhotos],
       photo:adminPhotos[0]||null,
       reserved:false,reservedBy:null,draft:asDraft,
@@ -6284,6 +6336,8 @@ function submitArticle(asDraft=false) {
 /* ══ RÉSERVATION ══ */
 function openRes(id) {
   const a=articles.find(x=>x.id===id); if(!a) return;
+  const _dl = dlcInfo(a);
+  if (_dl && _dl.expired) { alert('La date limite de ce lot est dépassée : il ne peut plus être réservé.'); return; }
   pendingId=id;
   document.getElementById('res-info').innerHTML=`<strong>${esc(a.title)}</strong>`;
   const wrap=document.getElementById('res-offres-wrap');
