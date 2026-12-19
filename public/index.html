@@ -2714,21 +2714,34 @@ function renderNouveauteUniteWidget() {
   // Le résumé est recalculé à chaque modif d'article — ici on vérifie juste qu'il correspond encore à la fenêtre de 7 jours
   if (!s.computedAt || (Date.now() - s.computedAt) > NOUVEAUTE_DUREE_MS) { w.classList.add('hidden'); return; }
   w.classList.remove('hidden');
-  document.getElementById('promo-unite-sub').textContent = `${s.count} ${s.count>1?'nouveaux articles':'nouvel article'}`;
+  const nbRetour = s.retour || 0, nbNouveau = s.count - nbRetour;
+  document.getElementById('promo-unite-sub').textContent = [
+    nbNouveau > 0 ? `${nbNouveau} ${nbNouveau>1?'nouveaux articles':'nouvel article'}` : '',
+    nbRetour > 0 ? `${nbRetour} retour${nbRetour>1?'s':''} en stock` : ''
+  ].filter(Boolean).join(' · ');
   const thumbsEl = document.getElementById('promo-unite-thumbs');
   thumbsEl.innerHTML = (s.thumbs||[]).slice(0,3).map(photo =>
     photo ? `<div><img src="${photo}" alt=""></div>` : `<div><i class="ti ti-photo"></i></div>`
   ).join('');
 }
 
+// Article à l'unité revenu en stock depuis moins de 7 jours (bandeau « RETOUR EN STOCK »)
+function estRetourStock(a) {
+  const dl = dlcInfo(a);
+  return isRecent(a.restockedAt) && !(a.stock != null && a.stock <= 0) && !(dl && dl.expired);
+}
+// Date de mise en avant : le retour en stock compte comme une nouveauté, sinon date de création
+function uniteMiseEnAvantTs(a) {
+  const cree = parseInt(a.id, 10) || 0;
+  return estRetourStock(a) ? Math.max(cree, a.restockedAt) : cree;
+}
+
 function recomputeUniteRecentSummary() {
-  const cutoff = Date.now() - NOUVEAUTE_DUREE_MS;
-  const recent = (uniteArticles||[]).filter(a => {
-    const ts = parseInt(a.id, 10);
-    return !isNaN(ts) && ts > cutoff;
-  }).sort((a,b) => parseInt(b.id,10) - parseInt(a.id,10));
+  const recent = (uniteArticles||[]).filter(a => isRecent(uniteMiseEnAvantTs(a)))
+    .sort((a,b) => uniteMiseEnAvantTs(b) - uniteMiseEnAvantTs(a));
   uniteSettings.recentSummary = {
     count: recent.length,
+    retour: recent.filter(estRetourStock).length,
     thumbs: recent.slice(0,3).map(a => a.photo || '').filter(Boolean),
     computedAt: Date.now()
   };
@@ -3321,7 +3334,7 @@ async function renderUniteTab() {
     const aOut = a.stock != null && a.stock <= 0;
     const bOut = b.stock != null && b.stock <= 0;
     if (aOut !== bOut) return aOut ? 1 : -1;
-    return (parseInt(b.id,10)||0) - (parseInt(a.id,10)||0);
+    return uniteMiseEnAvantTs(b) - uniteMiseEnAvantTs(a);
   });
 
   const searchResultEl = document.getElementById('search-result-count');
@@ -3442,7 +3455,7 @@ async function renderUniteTab() {
           : `<button class="${inCart ? 'btn-in-cart' : 'btn-add-cart'}" onclick="addUniteToCart('${a.id}')"><i class="ti ti-${inCart ? 'check' : 'shopping-cart'}"></i> ${inCart ? 'Dans le panier ('+(cart[a.id].qty||1)+')' : 'Ajouter au panier'}</button>`)
       : '';
 
-    const retourBadge = (!outOfStock && a.restockedAt && (Date.now() - a.restockedAt) < 7*86400000)
+    const retourBadge = estRetourStock(a)
       ? `<div class="ribbon" style="background:#3B6D11;">RETOUR EN STOCK</div>` : '';
     const uniteNouveauBadge = (!outOfStock && isRecent(parseInt(a.id,10)))
       ? `<div class="badge-promo-card" style="top:8px;left:8px;background:linear-gradient(135deg,#d9862f,#f0b878);">✨ NOUVEAU</div>` : '';
@@ -3568,7 +3581,7 @@ function saveEditUniteArticle() {
 function duplicateUniteArticle(id) {
   const a = uniteArticles.find(x => x.id === id);
   if (!a) return;
-  uniteArticles.push({ ...a, id: Date.now().toString(), title: a.title + ' (copie)' });
+  uniteArticles.push({ ...a, id: Date.now().toString(), title: a.title + ' (copie)', restockedAt: null });
   saveUniteArticles();
   recomputeUniteRecentSummary();
   renderUniteTab();
@@ -4085,6 +4098,7 @@ async function restoreUniteFromArchive(index) {
   restored.restockedAt = Date.now();
   uniteArticles.push(restored);
   await saveUniteArticles();
+  recomputeUniteRecentSummary();
 
   archiveList.splice(index, 1);
   await saveUniteArchiveData(archiveList);
@@ -5268,11 +5282,8 @@ async function renderNouveautesTab() {
     }));
 
   await loadUniteArticles();
-  const recentUnite = (uniteArticles||[]).filter(a => {
-    const ts = parseInt(a.id, 10);
-    return !isNaN(ts) && ts > cutoff;
-  }).map(a => ({
-    type: 'unite', ts: parseInt(a.id,10), title: a.title, photo: a.photo || '',
+  const recentUnite = (uniteArticles||[]).filter(a => isRecent(uniteMiseEnAvantTs(a))).map(a => ({
+    type: 'unite', ts: uniteMiseEnAvantTs(a), retour: estRetourStock(a), title: a.title, photo: a.photo || '',
     price: a.price || 0, promo: a.promo != null && a.promo < a.price ? a.promo : null,
     outOfStock: a.stock != null && a.stock <= 0
   }));
@@ -5298,7 +5309,9 @@ async function renderNouveautesTab() {
       : i.type === 'unite' && i.outOfStock ? '<div class="ribbon" style="background:#5c5747;">ÉPUISÉ</div>' : '';
     return `<div class="card" style="cursor:pointer;" onclick="setFilter('${i.type === 'lot' ? 'tous' : 'unite'}');document.getElementById('grid').scrollIntoView({behavior:'smooth'});">
       <div class="card-img-wrap">
-        <div class="badge-promo-card" style="background:linear-gradient(135deg,#d9862f,#f0b878);">✨ NOUVEAU</div>
+        ${i.retour
+          ? '<div class="badge-promo-card" style="background:#3B6D11;">RETOUR EN STOCK</div>'
+          : '<div class="badge-promo-card" style="background:linear-gradient(135deg,#d9862f,#f0b878);">✨ NOUVEAU</div>'}
         ${statusRibbon}
         <img src="${i.photo}" alt="${esc(i.title)}" loading="lazy">
       </div>
